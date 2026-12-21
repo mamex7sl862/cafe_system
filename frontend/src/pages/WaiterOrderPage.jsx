@@ -3,6 +3,7 @@ import { apiRequest } from '../api/client.js';
 import { createSocket } from '../api/socket.js';
 import { ROLE_LABELS, useAuth } from '../context/AuthContext.jsx';
 import { CATEGORY_LABELS, STATUS_LABELS, formatETB } from '../utils/format.js';
+import { ChangeDiffBox } from '../components/ChangeDiffBox.jsx';
 
 const CATEGORY_TABS = [
   { key: 'all', label: 'All' },
@@ -33,6 +34,14 @@ export function WaiterOrderPage({ role }) {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState('');
   const [readyAlertOrderIds, setReadyAlertOrderIds] = useState([]);
+
+  // Change / cancellation request modal state
+  const [editingOrder, setEditingOrder] = useState(null);
+  const [changeCart, setChangeCart] = useState({});
+  const [cancelOrderFlag, setCancelOrderFlag] = useState(false);
+  const [changeNote, setChangeNote] = useState('');
+  const [changeError, setChangeError] = useState('');
+  const [changeSubmitting, setChangeSubmitting] = useState(false);
 
   const playReadyChime = useCallback(() => {
     try {
@@ -117,6 +126,15 @@ export function WaiterOrderPage({ role }) {
         loadMyOrders();
       }
     });
+    const refreshIfMine = (payload) => {
+      if (payload?.waiter_id === user.id) {
+        loadMyOrders();
+      }
+    };
+    socket.on('order:change_requested', refreshIfMine);
+    socket.on('order:change_reviewed', refreshIfMine);
+    socket.on('order:change_confirmed', refreshIfMine);
+    socket.on('order:change_seen', refreshIfMine);
     return () => {
       socket.disconnect();
     };
@@ -175,6 +193,100 @@ export function WaiterOrderPage({ role }) {
       }
       return { ...prev, [item.id]: next };
     });
+  };
+
+  const openChangeModal = (order) => {
+    const initial = {};
+    for (const line of order.items) {
+      initial[line.menu_item_id] = line.quantity;
+    }
+    setEditingOrder(order);
+    setChangeCart(initial);
+    setCancelOrderFlag(false);
+    setChangeNote('');
+    setChangeError('');
+  };
+
+  const closeChangeModal = () => {
+    if (changeSubmitting) return;
+    setEditingOrder(null);
+    setChangeCart({});
+    setCancelOrderFlag(false);
+    setChangeNote('');
+    setChangeError('');
+  };
+
+  const updateChangeQty = (menuItem, delta) => {
+    const current = changeCart[menuItem.id] || 0;
+    const isExistingOnOrder = editingOrder?.items.some((i) => i.menu_item_id === menuItem.id);
+    if (!menuItem.available && !isExistingOnOrder && delta > 0) return;
+
+    setCancelOrderFlag(false);
+    setChangeError('');
+    setChangeCart((prev) => {
+      const next = Math.max(0, Math.min(99, current + delta));
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[menuItem.id];
+        return copy;
+      }
+      return { ...prev, [menuItem.id]: next };
+    });
+  };
+
+  const changePreviewTotal = useMemo(() => {
+    if (!editingOrder || cancelOrderFlag) return 0;
+    const existingPriceMap = new Map(
+      editingOrder.items.map((i) => [i.menu_item_id, i.unit_price])
+    );
+    let total = 0;
+    for (const [idStr, qty] of Object.entries(changeCart)) {
+      if (qty <= 0) continue;
+      const id = Number(idStr);
+      const price = existingPriceMap.has(id)
+        ? existingPriceMap.get(id)
+        : menuById.get(id)?.price || 0;
+      total += price * qty;
+    }
+    return total;
+  }, [editingOrder, cancelOrderFlag, changeCart, menuById]);
+
+  const handleSubmitChange = async () => {
+    if (!editingOrder) return;
+    const items = Object.entries(changeCart)
+      .filter(([, qty]) => qty > 0)
+      .map(([idStr, qty]) => ({ menu_item_id: Number(idStr), quantity: qty }));
+
+    if (!cancelOrderFlag && items.length === 0) {
+      setChangeError('Keep at least 1 item or select "Request Full Cancellation".');
+      return;
+    }
+
+    setChangeSubmitting(true);
+    setChangeError('');
+    setLastOrderMessage('');
+
+    try {
+      await apiRequest(`/orders/${editingOrder.id}/changes`, {
+        method: 'POST',
+        body: JSON.stringify({
+          cancel_order: cancelOrderFlag,
+          items: cancelOrderFlag ? [] : items,
+          note: changeNote.trim() || undefined,
+        }),
+      });
+      setLastOrderMessage(
+        cancelOrderFlag
+          ? `Full cancellation requested for Order #${editingOrder.id}. Waiting for order taker approval.`
+          : `Change requested for Order #${editingOrder.id}. Waiting for order taker approval.`
+      );
+      closeChangeModal();
+      await loadMyOrders();
+    } catch (err) {
+      setChangeError(err.message);
+    } finally {
+      setChangeSubmitting(false);
+    }
   };
 
   const handleSendOrder = async () => {
@@ -530,8 +642,30 @@ export function WaiterOrderPage({ role }) {
                   {order.status === 'ready' && (
                     <p className="ready-inline-note small">
                       Ready! Enter your 6-digit PIN on the order taker&apos;s screen to pick up.
+                      Extra items must be placed as a new order.
                     </p>
                   )}
+
+                  {order.changes?.length > 0 && (
+                    <div className="changes-stack">
+                      {order.changes.map((c) => (
+                        <ChangeDiffBox key={c.id} change={c} />
+                      ))}
+                    </div>
+                  )}
+
+                  {order.status === 'in_progress' &&
+                    !order.changes?.some(
+                      (c) => c.status === 'pending_approval' || c.status === 'approved'
+                    ) && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm btn-block"
+                        onClick={() => openChangeModal(order)}
+                      >
+                        Request Change / Cancel
+                      </button>
+                    )}
 
                   <div className="order-card-footer">
                     <span>Total</span>
@@ -542,6 +676,128 @@ export function WaiterOrderPage({ role }) {
             </div>
           )}
         </main>
+      )}
+
+      {editingOrder && (
+        <div className="sheet-backdrop" onClick={closeChangeModal}>
+          <section
+            className="cart-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Request order change"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sheet-header">
+              <h2>Change Order #{editingOrder.id}</h2>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={closeChangeModal}
+                disabled={changeSubmitting}
+              >
+                Close
+              </button>
+            </div>
+
+            <label className="cancel-toggle">
+              <input
+                type="checkbox"
+                checked={cancelOrderFlag}
+                onChange={(e) => {
+                  setCancelOrderFlag(e.target.checked);
+                  setChangeError('');
+                }}
+                disabled={changeSubmitting}
+              />
+              <span>Request full order cancellation (refund {formatETB(editingOrder.total_amount)})</span>
+            </label>
+
+            {!cancelOrderFlag && (
+              <div className="cart-lines change-menu-list">
+                {menuItems.map((item) => {
+                  const qty = changeCart[item.id] || 0;
+                  const orig = editingOrder.items.find((i) => i.menu_item_id === item.id);
+                  const displayPrice = orig ? orig.unit_price : item.price;
+                  const canAdd = item.available || Boolean(orig);
+
+                  return (
+                    <div key={item.id} className="cart-line">
+                      <div>
+                        <strong>{item.name}</strong>
+                        <div className="muted small">
+                          {formatETB(displayPrice)}
+                          {orig ? ` (current: ${orig.quantity})` : ''}
+                          {!canAdd ? ' · Unavailable' : ''}
+                        </div>
+                      </div>
+                      <div className="qty-controls">
+                        <button
+                          type="button"
+                          className="qty-btn"
+                          onClick={() => updateChangeQty(item, -1)}
+                          disabled={changeSubmitting || qty === 0}
+                        >
+                          &minus;
+                        </button>
+                        <span className="qty-count">{qty}</span>
+                        <button
+                          type="button"
+                          className="qty-btn qty-btn-add"
+                          onClick={() => updateChangeQty(item, 1)}
+                          disabled={changeSubmitting || !canAdd}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <label className="field">
+              <span>Reason / note for order taker &amp; cashier (optional)</span>
+              <input
+                type="text"
+                maxLength={300}
+                placeholder={cancelOrderFlag ? 'e.g. Customer left' : 'e.g. Swap shiro for tibs'}
+                value={changeNote}
+                onChange={(e) => setChangeNote(e.target.value)}
+                disabled={changeSubmitting}
+              />
+            </label>
+
+            <div className="cart-summary-row">
+              <span>Estimated Difference</span>
+              <strong>
+                {changePreviewTotal - editingOrder.total_amount > 0
+                  ? `+${formatETB(changePreviewTotal - editingOrder.total_amount)}`
+                  : changePreviewTotal - editingOrder.total_amount < 0
+                  ? `Refund ${formatETB(editingOrder.total_amount - changePreviewTotal)}`
+                  : '0.00 ETB'}
+              </strong>
+            </div>
+
+            {changeError && (
+              <p className="alert-error" role="alert">
+                {changeError}
+              </p>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              onClick={handleSubmitChange}
+              disabled={changeSubmitting}
+            >
+              {changeSubmitting
+                ? 'Sending Request...'
+                : cancelOrderFlag
+                ? 'Submit Cancellation Request'
+                : 'Submit Change Request'}
+            </button>
+          </section>
+        </div>
       )}
     </div>
   );

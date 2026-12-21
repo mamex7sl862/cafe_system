@@ -47,7 +47,7 @@ function fromSantim(santim) {
   return (santim / 100).toFixed(2);
 }
 
-async function fetchOrdersWithItems(
+export async function fetchOrdersWithItems(
   whereClause,
   params,
   { limit = 50, orderBy = 'o.created_at DESC, o.id DESC' } = {}
@@ -55,7 +55,7 @@ async function fetchOrdersWithItems(
   const { rows: orderRows } = await query(
     `SELECT o.id, o.waiter_id, u.name AS waiter_name, u.username AS waiter_username,
             u.role AS waiter_role, o.order_type, o.status, o.total_amount, o.note,
-            o.created_at, o.paid_at, o.ready_at, o.delivered_at
+            o.created_at, o.paid_at, o.ready_at, o.delivered_at, o.cancelled_at
      FROM orders o
      JOIN users u ON u.id = o.waiter_id
      ${whereClause}
@@ -70,7 +70,7 @@ async function fetchOrdersWithItems(
 
   const orderIds = orderRows.map((o) => o.id);
 
-  const [{ rows: itemRows }, { rows: paymentRows }] = await Promise.all([
+  const [{ rows: itemRows }, { rows: paymentRows }, { rows: changeRows }] = await Promise.all([
     query(
       `SELECT id, order_id, menu_item_id, item_name, quantity, unit_price
        FROM order_items
@@ -85,6 +85,23 @@ async function fetchOrdersWithItems(
        JOIN users u ON u.id = p.recorded_by
        WHERE p.order_id = ANY($1::int[])
        ORDER BY p.created_at ASC, p.id ASC`,
+      [orderIds]
+    ),
+    query(
+      `SELECT c.id, c.order_id, c.status, c.changes, c.amount_diff,
+              c.note, c.review_note, c.confirm_note,
+              c.requested_by, req_u.name AS requested_by_name,
+              c.reviewed_by, rev_u.name AS reviewed_by_name,
+              c.confirmed_by, con_u.name AS confirmed_by_name,
+              c.seen_by, seen_u.name AS seen_by_name,
+              c.created_at, c.reviewed_at, c.confirmed_at, c.seen_at
+       FROM order_changes c
+       JOIN users req_u ON req_u.id = c.requested_by
+       LEFT JOIN users rev_u ON rev_u.id = c.reviewed_by
+       LEFT JOIN users con_u ON con_u.id = c.confirmed_by
+       LEFT JOIN users seen_u ON seen_u.id = c.seen_by
+       WHERE c.order_id = ANY($1::int[])
+       ORDER BY c.created_at ASC, c.id ASC`,
       [orderIds]
     ),
   ]);
@@ -126,6 +143,35 @@ async function fetchOrdersWithItems(
     );
   }
 
+  const changesByOrder = new Map();
+  for (const row of changeRows) {
+    if (!changesByOrder.has(row.order_id)) {
+      changesByOrder.set(row.order_id, []);
+    }
+    changesByOrder.get(row.order_id).push({
+      id: row.id,
+      order_id: row.order_id,
+      status: row.status,
+      changes: row.changes || {},
+      amount_diff: Number(row.amount_diff),
+      note: row.note,
+      review_note: row.review_note,
+      confirm_note: row.confirm_note,
+      requested_by: row.requested_by,
+      requested_by_name: row.requested_by_name,
+      reviewed_by: row.reviewed_by,
+      reviewed_by_name: row.reviewed_by_name,
+      confirmed_by: row.confirmed_by,
+      confirmed_by_name: row.confirmed_by_name,
+      seen_by: row.seen_by,
+      seen_by_name: row.seen_by_name,
+      created_at: row.created_at,
+      reviewed_at: row.reviewed_at,
+      confirmed_at: row.confirmed_at,
+      seen_at: row.seen_at,
+    });
+  }
+
   return orderRows.map((o) => ({
     id: o.id,
     waiter_id: o.waiter_id,
@@ -141,8 +187,10 @@ async function fetchOrdersWithItems(
     paid_at: o.paid_at,
     ready_at: o.ready_at,
     delivered_at: o.delivered_at,
+    cancelled_at: o.cancelled_at,
     items: itemsByOrder.get(o.id) || [],
     payments: paymentsByOrder.get(o.id) || [],
+    changes: changesByOrder.get(o.id) || [],
   }));
 }
 
@@ -476,18 +524,28 @@ router.post('/:id/ready', requireRole(ROLES.ORDER_TAKER), async (req, res, next)
     }
 
     const { rows: pendingChanges } = await client.query(
-      `SELECT id
+      `SELECT id, status, seen_at
        FROM order_changes
-       WHERE order_id = $1 AND status IN ('pending_approval', 'approved')
+       WHERE order_id = $1
+         AND (
+           status IN ('pending_approval', 'approved')
+           OR (
+             status = 'confirmed'
+             AND seen_at IS NULL
+             AND COALESCE((changes->>'cancel_order')::boolean, false) = false
+           )
+         )
        LIMIT 1`,
       [orderId]
     );
 
     if (pendingChanges.length > 0) {
       await client.query('ROLLBACK');
-      return res.status(409).json({
-        error: `Order #${orderId} cannot be marked ready while an order change is pending`,
-      });
+      const reason =
+        pendingChanges[0].status === 'confirmed'
+          ? `Order #${orderId} has an unacknowledged change. Tap "Seen" first before marking ready.`
+          : `Order #${orderId} cannot be marked ready while an order change is pending`;
+      return res.status(409).json({ error: reason });
     }
 
     await client.query(

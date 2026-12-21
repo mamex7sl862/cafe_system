@@ -845,3 +845,188 @@ select:focus {
   color: #065f46;
   font-weight: 600;
 }
+
+/* Phase 5: Order Changes, Diff Highlighting & Cancellation */
+.segmented-tabs-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.tab-count-alert {
+  background: var(--danger);
+}
+
+.status-cancelled {
+  background: #fee4e2;
+  color: #b42318;
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn-danger:hover {
+  background: #912018;
+}
+
+.changes-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.change-action-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.change-box {
+  border-radius: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: #faf7f2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.change-status-pending_approval,
+.change-status-approved {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.change-status-rejected {
+  border-color: #e4dbcf;
+  opacity: 0.78;
+}
+
+.change-box-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+
+.change-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #eae2d6;
+  color: var(--text);
+}
+
+.change-pill-pending_approval {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.change-pill-approved {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.change-pill-confirmed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.change-pill-rejected {
+  background: #fee4e2;
+  color: #b42318;
+}
+
+.diff-cancel-banner {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fee4e2;
+  color: #b42318;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.diff-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.diff-added {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.diff-removed {
+  background: #fef3f2;
+  color: #b42318;
+}
+
+.change-diff-amount {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  padding-top: 2px;
+}
+
+.diff-amt-extra {
+  color: #b54708;
+}
+
+.diff-amt-refund {
+  color: var(--danger);
+}
+
+.change-audit {
+  border-top: 1px dashed var(--border);
+  padding-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.change-review-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cancel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #fecdca;
+  background: #fef3f2;
+  color: #b42318;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.cancel-toggle input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+}
+
+.change-menu-list {
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 4px;
+}

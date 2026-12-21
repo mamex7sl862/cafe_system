@@ -15,6 +15,14 @@ export const ORDER_STATUSES = {
   IN_PROGRESS: 'in_progress',
   READY: 'ready',
   DELIVERED: 'delivered',
+  CANCELLED: 'cancelled',
+};
+
+export const CHANGE_STATUSES = {
+  PENDING_APPROVAL: 'pending_approval',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  CONFIRMED: 'confirmed',
 };
 
 export const ORDER_TYPES = {

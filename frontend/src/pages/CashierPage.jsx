@@ -3,11 +3,13 @@ import { apiRequest } from '../api/client.js';
 import { createSocket } from '../api/socket.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { STATUS_LABELS, formatETB } from '../utils/format.js';
+import { ChangeDiffBox } from '../components/ChangeDiffBox.jsx';
 
 const QUEUE_TABS = [
   { key: 'pending', label: 'Waiting Payment', query: 'pending_payment' },
   { key: 'active', label: 'Paid / Active', query: 'in_progress,ready' },
   { key: 'delivered', label: 'Delivered', query: 'delivered' },
+  { key: 'cancelled', label: 'Cancelled', query: 'cancelled' },
 ];
 
 export function CashierPage() {
@@ -16,6 +18,8 @@ export function CashierPage() {
   const [tab, setTab] = useState('pending');
   const [orders, setOrders] = useState([]);
   const [pendingCount, setPendingCount] = useState(0);
+  const [changesWaitingCount, setChangesWaitingCount] = useState(0);
+  const [changeNotes, setChangeNotes] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -29,11 +33,14 @@ export function CashierPage() {
     const selected = QUEUE_TABS.find((t) => t.key === activeTab) || QUEUE_TABS[0];
     setError('');
     try {
-      const [listData, pendingData] = await Promise.all([
+      const [listData, pendingData, activeData] = await Promise.all([
         apiRequest(`/orders?status=${selected.query}`),
         activeTab === 'pending'
           ? Promise.resolve(null)
           : apiRequest('/orders?status=pending_payment'),
+        activeTab === 'active'
+          ? Promise.resolve(null)
+          : apiRequest('/orders?status=in_progress'),
       ]);
 
       setOrders(listData.orders);
@@ -42,6 +49,11 @@ export function CashierPage() {
       } else if (pendingData) {
         setPendingCount(pendingData.orders.length);
       }
+
+      const activeList = activeTab === 'active' ? listData.orders : activeData?.orders || [];
+      setChangesWaitingCount(
+        activeList.filter((o) => o.changes?.some((c) => c.status === 'approved')).length
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -63,11 +75,50 @@ export function CashierPage() {
     socket.on('order:paid', () => loadOrders(tab));
     socket.on('order:ready', () => loadOrders(tab));
     socket.on('order:delivered', () => loadOrders(tab));
+    socket.on('order:change_requested', () => loadOrders(tab));
+    socket.on('order:change_reviewed', () => loadOrders(tab));
+    socket.on('order:change_confirmed', () => loadOrders(tab));
+    socket.on('order:change_seen', () => loadOrders(tab));
 
     return () => {
       socket.disconnect();
     };
   }, [tab, loadOrders]);
+
+  const handleConfirmChange = async (order, change) => {
+    setBusyId(order.id);
+    setError('');
+    setMessage('');
+
+    try {
+      const note = (changeNotes[change.id] || '').trim();
+      const data = await apiRequest(`/orders/${order.id}/changes/${change.id}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify({ note: note || undefined }),
+      });
+      const diff = Number(change.amount_diff || 0);
+      const summary = data.change?.changes?.cancel_order
+        ? `Order #${order.id} cancelled and refunded ${formatETB(Math.abs(diff))}.`
+        : diff > 0
+        ? `Confirmed change #${change.id} on Order #${order.id} (+${formatETB(diff)} cash recorded).`
+        : diff < 0
+        ? `Confirmed change #${change.id} on Order #${order.id} (-${formatETB(Math.abs(diff))} refund recorded).`
+        : `Confirmed even swap change #${change.id} on Order #${order.id}.`;
+
+      setMessage(summary);
+      setChangeNotes((prev) => {
+        const copy = { ...prev };
+        delete copy[change.id];
+        return copy;
+      });
+      await loadOrders(tab);
+    } catch (err) {
+      setError(err.message);
+      await loadOrders(tab);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleConfirmPayment = async (order) => {
     setBusyId(order.id);
@@ -126,7 +177,7 @@ export function CashierPage() {
         </div>
       </header>
 
-      <nav className="segmented-tabs segmented-tabs-3" aria-label="Cashier queue tabs">
+      <nav className="segmented-tabs segmented-tabs-4" aria-label="Cashier queue tabs">
         {QUEUE_TABS.map((t) => (
           <button
             key={t.key}
@@ -141,6 +192,9 @@ export function CashierPage() {
             {t.label}
             {t.key === 'pending' && pendingCount > 0 && (
               <span className="tab-count">{pendingCount}</span>
+            )}
+            {t.key === 'active' && changesWaitingCount > 0 && (
+              <span className="tab-count tab-count-alert">{changesWaitingCount}</span>
             )}
           </button>
         ))}
@@ -167,6 +221,8 @@ export function CashierPage() {
                 ? 'No orders waiting for payment right now.'
                 : tab === 'active'
                 ? 'No active paid orders right now.'
+                : tab === 'cancelled'
+                ? 'No cancelled orders.'
                 : 'No delivered orders yet.'}
             </p>
           </div>
@@ -212,6 +268,46 @@ export function CashierPage() {
                   </ul>
 
                   {order.note && <p className="muted small order-note">Note: {order.note}</p>}
+
+                  {order.changes?.length > 0 && (
+                    <div className="changes-stack">
+                      {order.changes.map((c) => (
+                        <div key={c.id} className="change-action-wrap">
+                          <ChangeDiffBox change={c} />
+                          {c.status === 'approved' && (
+                            <div className="change-review-controls">
+                              <input
+                                type="text"
+                                maxLength={300}
+                                placeholder="Optional cashier note"
+                                value={changeNotes[c.id] || ''}
+                                onChange={(e) =>
+                                  setChangeNotes((prev) => ({ ...prev, [c.id]: e.target.value }))
+                                }
+                                disabled={isBusy}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm btn-block"
+                                onClick={() => handleConfirmChange(order, c)}
+                                disabled={isBusy}
+                              >
+                                {isBusy
+                                  ? 'Confirming...'
+                                  : c.changes?.cancel_order
+                                  ? `Confirm Cancel & Refund ${formatETB(Math.abs(c.amount_diff))}`
+                                  : c.amount_diff > 0
+                                  ? `Confirm Change (+${formatETB(c.amount_diff)} Cash)`
+                                  : c.amount_diff < 0
+                                  ? `Confirm Change (Refund ${formatETB(Math.abs(c.amount_diff))})`
+                                  : 'Confirm Even Swap'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="order-card-footer">
                     <span>{isPending ? 'Cash Due' : 'Order Total'}</span>

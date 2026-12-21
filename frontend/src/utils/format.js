@@ -15,4 +15,12 @@ export const STATUS_LABELS = {
   in_progress: 'In Progress',
   ready: 'Ready',
   delivered: 'Delivered',
+  cancelled: 'Cancelled',
+};
+
+export const CHANGE_STATUS_LABELS = {
+  pending_approval: 'Waiting Order Taker',
+  approved: 'Approved — Waiting Cashier',
+  rejected: 'Rejected',
+  confirmed: 'Confirmed',
 };

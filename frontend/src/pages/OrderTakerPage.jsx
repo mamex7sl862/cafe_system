@@ -3,6 +3,7 @@ import { apiRequest } from '../api/client.js';
 import { createSocket } from '../api/socket.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { STATUS_LABELS, formatETB } from '../utils/format.js';
+import { ChangeDiffBox } from '../components/ChangeDiffBox.jsx';
 
 const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'];
 const PIN_LENGTH = 6;
@@ -11,6 +12,7 @@ const QUEUE_TABS = [
   { key: 'in_progress', label: 'In Progress' },
   { key: 'ready', label: 'Ready' },
   { key: 'delivered', label: 'Delivered' },
+  { key: 'cancelled', label: 'Cancelled' },
 ];
 
 export function OrderTakerPage() {
@@ -20,6 +22,8 @@ export function OrderTakerPage() {
   const [orders, setOrders] = useState([]);
   const [inProgressCount, setInProgressCount] = useState(0);
   const [readyCount, setReadyCount] = useState(0);
+  const [unseenCancelledCount, setUnseenCancelledCount] = useState(0);
+  const [reviewNotes, setReviewNotes] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -35,23 +39,31 @@ export function OrderTakerPage() {
   const loadOrders = useCallback(async (activeTab = tab) => {
     setError('');
     try {
-      const [inProgRes, readyRes, delivRes] = await Promise.all([
+      const [inProgRes, readyRes, delivRes, cancelRes] = await Promise.all([
         apiRequest('/orders?status=in_progress'),
         apiRequest('/orders?status=ready'),
         activeTab === 'delivered'
           ? apiRequest('/orders?status=delivered')
           : Promise.resolve(null),
+        apiRequest('/orders?status=cancelled'),
       ]);
 
       setInProgressCount(inProgRes.orders.length);
       setReadyCount(readyRes.orders.length);
+      setUnseenCancelledCount(
+        cancelRes.orders.filter((o) =>
+          o.changes?.some((c) => c.status === 'confirmed' && !c.seen_at)
+        ).length
+      );
 
       if (activeTab === 'in_progress') {
         setOrders(inProgRes.orders);
       } else if (activeTab === 'ready') {
         setOrders(readyRes.orders);
-      } else if (delivRes) {
+      } else if (activeTab === 'delivered' && delivRes) {
         setOrders(delivRes.orders);
+      } else if (activeTab === 'cancelled') {
+        setOrders(cancelRes.orders);
       }
     } catch (err) {
       setError(err.message);
@@ -73,11 +85,64 @@ export function OrderTakerPage() {
     socket.on('order:paid', () => loadOrders(tab));
     socket.on('order:ready', () => loadOrders(tab));
     socket.on('order:delivered', () => loadOrders(tab));
+    socket.on('order:change_requested', () => loadOrders(tab));
+    socket.on('order:change_reviewed', () => loadOrders(tab));
+    socket.on('order:change_confirmed', () => loadOrders(tab));
+    socket.on('order:change_seen', () => loadOrders(tab));
 
     return () => {
       socket.disconnect();
     };
   }, [tab, loadOrders]);
+
+  const handleReviewChange = async (order, change, decision) => {
+    setBusyId(order.id);
+    setError('');
+    setMessage('');
+
+    try {
+      const note = (reviewNotes[change.id] || '').trim();
+      await apiRequest(`/orders/${order.id}/changes/${change.id}/review`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, note: note || undefined }),
+      });
+      setMessage(
+        decision === 'approve'
+          ? `Approved change #${change.id} for Order #${order.id}. Waiting for cashier to settle cash difference.`
+          : `Rejected change #${change.id} for Order #${order.id}.`
+      );
+      setReviewNotes((prev) => {
+        const copy = { ...prev };
+        delete copy[change.id];
+        return copy;
+      });
+      await loadOrders(tab);
+    } catch (err) {
+      setError(err.message);
+      await loadOrders(tab);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleMarkSeen = async (order, change) => {
+    setBusyId(order.id);
+    setError('');
+    setMessage('');
+
+    try {
+      await apiRequest(`/orders/${order.id}/changes/${change.id}/seen`, {
+        method: 'POST',
+      });
+      setMessage(`Marked change #${change.id} on Order #${order.id} as seen.`);
+      await loadOrders(tab);
+    } catch (err) {
+      setError(err.message);
+      await loadOrders(tab);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleMarkReady = async (order) => {
     setBusyId(order.id);
@@ -182,7 +247,7 @@ export function OrderTakerPage() {
         </div>
       </header>
 
-      <nav className="segmented-tabs segmented-tabs-3" aria-label="Order taker tabs">
+      <nav className="segmented-tabs segmented-tabs-4" aria-label="Order taker tabs">
         {QUEUE_TABS.map((t) => (
           <button
             key={t.key}
@@ -199,6 +264,9 @@ export function OrderTakerPage() {
             )}
             {t.key === 'ready' && readyCount > 0 && (
               <span className="tab-count tab-count-ready">{readyCount}</span>
+            )}
+            {t.key === 'cancelled' && unseenCancelledCount > 0 && (
+              <span className="tab-count tab-count-alert">{unseenCancelledCount}</span>
             )}
           </button>
         ))}
@@ -225,6 +293,8 @@ export function OrderTakerPage() {
                 ? 'No paid orders in the kitchen right now.'
                 : tab === 'ready'
                 ? 'No orders waiting for waiter pickup.'
+                : tab === 'cancelled'
+                ? 'No cancelled orders.'
                 : 'No delivered orders yet.'}
             </p>
           </div>
@@ -232,12 +302,26 @@ export function OrderTakerPage() {
           <div className="cashier-grid">
             {orders.map((order) => {
               const isBusy = busyId === order.id;
+              const pendingChange = order.changes?.find((c) => c.status === 'pending_approval');
+              const approvedChange = order.changes?.find((c) => c.status === 'approved');
+              const unseenConfirmedChange = order.changes?.find(
+                (c) => c.status === 'confirmed' && !c.seen_at
+              );
+              const blockedFromReady = Boolean(
+                pendingChange ||
+                  approvedChange ||
+                  (unseenConfirmedChange && !unseenConfirmedChange.changes?.cancel_order)
+              );
 
               return (
                 <article
                   key={order.id}
                   className={`card order-card ${
-                    order.status === 'ready' ? 'card-ready-pickup' : ''
+                    order.status === 'ready'
+                      ? 'card-ready-pickup'
+                      : pendingChange || unseenConfirmedChange
+                      ? 'card-pending-payment'
+                      : ''
                   }`}
                 >
                   <div className="order-card-top">
@@ -284,15 +368,83 @@ export function OrderTakerPage() {
 
                   {order.note && <p className="muted small order-note">Note: {order.note}</p>}
 
+                  {order.changes?.length > 0 && (
+                    <div className="changes-stack">
+                      {order.changes.map((c) => (
+                        <div key={c.id} className="change-action-wrap">
+                          <ChangeDiffBox change={c} />
+
+                          {c.status === 'pending_approval' && (
+                            <div className="change-review-controls">
+                              <input
+                                type="text"
+                                maxLength={300}
+                                placeholder="Optional note (e.g. chef already started cooking)"
+                                value={reviewNotes[c.id] || ''}
+                                onChange={(e) =>
+                                  setReviewNotes((prev) => ({ ...prev, [c.id]: e.target.value }))
+                                }
+                                disabled={isBusy}
+                              />
+                              <div className="confirm-bar-actions">
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-sm"
+                                  onClick={() => handleReviewChange(order, c, 'reject')}
+                                  disabled={isBusy}
+                                >
+                                  Reject
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ready btn-sm"
+                                  onClick={() => handleReviewChange(order, c, 'approve')}
+                                  disabled={isBusy}
+                                >
+                                  Approve Change
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {c.status === 'confirmed' && !c.seen_at && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm btn-block"
+                              onClick={() => handleMarkSeen(order, c)}
+                              disabled={isBusy}
+                            >
+                              Seen — Chefs Updated
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {order.status === 'in_progress' && (
                     <button
                       type="button"
                       className="btn btn-primary btn-block"
                       onClick={() => handleMarkReady(order)}
-                      disabled={isBusy}
+                      disabled={isBusy || blockedFromReady}
                     >
-                      {isBusy ? 'Updating...' : 'Ready to Deliver'}
+                      {pendingChange
+                        ? 'Blocked — Review Change First'
+                        : approvedChange
+                        ? 'Blocked — Waiting for Cashier'
+                        : unseenConfirmedChange
+                        ? 'Blocked — Tap "Seen" First'
+                        : isBusy
+                        ? 'Updating...'
+                        : 'Ready to Deliver'}
                     </button>
+                  )}
+
+                  {order.status === 'cancelled' && (
+                    <p className="muted small delivered-stamp">
+                      Order cancelled &amp; refunded
+                    </p>
                   )}
 
                   {order.status === 'ready' && (
