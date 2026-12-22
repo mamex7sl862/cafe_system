@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../api/client.js';
-import { createSocket } from '../api/socket.js';
+import { getSocket } from '../api/socket.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { STATUS_LABELS, formatETB } from '../utils/format.js';
 import { ChangeDiffBox } from '../components/ChangeDiffBox.jsx';
@@ -67,21 +67,34 @@ export function CashierPage() {
   }, [tab, loadOrders]);
 
   useEffect(() => {
-    const socket = createSocket();
+    const socket = getSocket();
 
-    socket.on('connect', () => setLiveConnected(true));
-    socket.on('disconnect', () => setLiveConnected(false));
-    socket.on('order:created', () => loadOrders(tab));
-    socket.on('order:paid', () => loadOrders(tab));
-    socket.on('order:ready', () => loadOrders(tab));
-    socket.on('order:delivered', () => loadOrders(tab));
-    socket.on('order:change_requested', () => loadOrders(tab));
-    socket.on('order:change_reviewed', () => loadOrders(tab));
-    socket.on('order:change_confirmed', () => loadOrders(tab));
-    socket.on('order:change_seen', () => loadOrders(tab));
+    const onConnect = () => setLiveConnected(true);
+    const onDisconnect = () => setLiveConnected(false);
+    const onReload = () => loadOrders(tab);
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('order:created', onReload);
+    socket.on('order:paid', onReload);
+    socket.on('order:ready', onReload);
+    socket.on('order:delivered', onReload);
+    socket.on('order:change_requested', onReload);
+    socket.on('order:change_reviewed', onReload);
+    socket.on('order:change_confirmed', onReload);
+    socket.on('order:change_seen', onReload);
 
     return () => {
-      socket.disconnect();
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('order:created', onReload);
+      socket.off('order:paid', onReload);
+      socket.off('order:ready', onReload);
+      socket.off('order:delivered', onReload);
+      socket.off('order:change_requested', onReload);
+      socket.off('order:change_reviewed', onReload);
+      socket.off('order:change_confirmed', onReload);
+      socket.off('order:change_seen', onReload);
     };
   }, [tab, loadOrders]);
 

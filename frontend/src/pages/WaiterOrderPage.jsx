@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../api/client.js';
-import { createSocket } from '../api/socket.js';
+import { getSocket } from '../api/socket.js';
 import { ROLE_LABELS, useAuth } from '../context/AuthContext.jsx';
 import { CATEGORY_LABELS, STATUS_LABELS, formatETB } from '../utils/format.js';
 import { ChangeDiffBox } from '../components/ChangeDiffBox.jsx';
@@ -105,13 +105,12 @@ export function WaiterOrderPage({ role }) {
   }, [tab, loadMyOrders]);
 
   useEffect(() => {
-    const socket = createSocket();
-    socket.on('order:paid', (payload) => {
-      if (payload?.waiter_id === user.id) {
-        loadMyOrders();
-      }
-    });
-    socket.on('order:ready', (payload) => {
+    const socket = getSocket();
+
+    const onPaid = (payload) => {
+      if (payload?.waiter_id === user.id) loadMyOrders();
+    };
+    const onReady = (payload) => {
       if (payload?.waiter_id === user.id) {
         setReadyAlertOrderIds((prev) =>
           prev.includes(payload.id) ? prev : [...prev, payload.id]
@@ -119,24 +118,34 @@ export function WaiterOrderPage({ role }) {
         playReadyChime();
         loadMyOrders();
       }
-    });
-    socket.on('order:delivered', (payload) => {
+    };
+    const onDelivered = (payload) => {
       if (payload?.waiter_id === user.id) {
         setReadyAlertOrderIds((prev) => prev.filter((id) => id !== payload.id));
         loadMyOrders();
       }
-    });
-    const refreshIfMine = (payload) => {
-      if (payload?.waiter_id === user.id) {
-        loadMyOrders();
-      }
     };
+    const refreshIfMine = (payload) => {
+      if (payload?.waiter_id === user.id) loadMyOrders();
+    };
+
+    socket.on('order:paid', onPaid);
+    socket.on('order:ready', onReady);
+    socket.on('order:delivered', onDelivered);
     socket.on('order:change_requested', refreshIfMine);
     socket.on('order:change_reviewed', refreshIfMine);
     socket.on('order:change_confirmed', refreshIfMine);
     socket.on('order:change_seen', refreshIfMine);
+
+    // Only remove THIS component's listeners on cleanup — keep the socket alive.
     return () => {
-      socket.disconnect();
+      socket.off('order:paid', onPaid);
+      socket.off('order:ready', onReady);
+      socket.off('order:delivered', onDelivered);
+      socket.off('order:change_requested', refreshIfMine);
+      socket.off('order:change_reviewed', refreshIfMine);
+      socket.off('order:change_confirmed', refreshIfMine);
+      socket.off('order:change_seen', refreshIfMine);
     };
   }, [user.id, loadMyOrders, playReadyChime]);
 
