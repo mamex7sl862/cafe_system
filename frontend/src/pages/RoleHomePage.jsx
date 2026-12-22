@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { ROLE_LABELS, useAuth } from '../context/AuthContext.jsx';
 
@@ -230,6 +231,7 @@ function OwnerStaffPanel() {
 
 export function RoleHomePage({ role }) {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [checkResult, setCheckResult] = useState(null);
 
   const runRoleCheck = async () => {
@@ -264,6 +266,16 @@ export function RoleHomePage({ role }) {
             <button type="button" className="btn btn-secondary" onClick={runRoleCheck}>
               Verify Role Access
             </button>
+            {role === 'owner' && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ marginLeft: 8 }}
+                onClick={() => navigate('/owner/report')}
+              >
+                Daily Report
+              </button>
+            )}
           </div>
 
           {checkResult && (

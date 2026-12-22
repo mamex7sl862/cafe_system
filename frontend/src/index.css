@@ -1030,3 +1030,180 @@ select:focus {
   overflow-y: auto;
   padding-right: 4px;
 }
+
+/* Phase 6: Owner Daily Report */
+.report-date-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.report-date-label {
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.report-date-input {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 0.95rem;
+}
+
+.report-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.report-summary-item {
+  flex: 1 1 140px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.report-summary-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.report-summary-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.report-summary-value.accent {
+  color: var(--accent);
+}
+
+.report-summary-value.danger {
+  color: var(--danger);
+}
+
+.report-panel {
+  overflow-x: auto;
+  margin-bottom: 16px;
+}
+
+.report-panel h2 {
+  margin-bottom: 14px;
+}
+
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.report-table th,
+.report-table td {
+  padding: 9px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.report-table th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.report-table th.num,
+.report-table td.num {
+  text-align: right;
+}
+
+.report-row-clickable {
+  cursor: pointer;
+}
+
+.report-row-clickable:hover {
+  background: #faf7f2;
+}
+
+.report-row-expanded {
+  background: #faf7f2;
+}
+
+.report-drill-row td {
+  background: #f6f2eb;
+  padding: 12px 14px;
+}
+
+.report-totals-row td {
+  border-top: 2px solid var(--border);
+  border-bottom: none;
+  background: #faf7f2;
+}
+
+.cash-count-input {
+  width: 100px;
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 0.9rem;
+  text-align: right;
+}
+
+.accent {
+  color: var(--accent);
+}
+
+.danger-text {
+  color: var(--danger);
+}
+
+.success-text {
+  color: var(--success);
+}
+
+.report-drill-orders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.report-order-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-order-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.report-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.report-undelivered-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}

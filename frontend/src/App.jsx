@@ -6,6 +6,7 @@ import { RoleHomePage } from './pages/RoleHomePage.jsx';
 import { WaiterOrderPage } from './pages/WaiterOrderPage.jsx';
 import { CashierPage } from './pages/CashierPage.jsx';
 import { OrderTakerPage } from './pages/OrderTakerPage.jsx';
+import { OwnerDailyReportPage } from './pages/OwnerDailyReportPage.jsx';
 
 function HomeRedirect() {
   const { user, loading } = useAuth();
@@ -65,6 +66,14 @@ export default function App() {
           element={
             <ProtectedRoute allowedRoles={['owner']}>
               <RoleHomePage role="owner" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/owner/report"
+          element={
+            <ProtectedRoute allowedRoles={['owner']}>
+              <OwnerDailyReportPage />
             </ProtectedRoute>
           }
         />
