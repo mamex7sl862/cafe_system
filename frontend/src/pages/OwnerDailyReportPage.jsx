@@ -163,14 +163,21 @@ export function OwnerDailyReportPage() {
   // cash count input per waiter: { [waiter_id]: string }
   const [countedCash, setCountedCash] = useState({});
 
+  // cashier shift cash counts for selected date
+  const [cashCounts, setCashCounts] = useState([]);
+
   const loadReport = useCallback(
     async (d) => {
       setLoading(true);
       setError('');
       setExpandedWaiter(null);
       try {
-        const data = await apiRequest(`/reports/daily?date=${d}`);
-        setReport(data);
+        const [reportData, countsData] = await Promise.all([
+          apiRequest(`/reports/daily?date=${d}`),
+          apiRequest(`/cash-counts?date=${d}`),
+        ]);
+        setReport(reportData);
+        setCashCounts(countsData.counts || []);
       } catch (e) {
         setError(e.message);
       } finally {
@@ -394,6 +401,45 @@ export function OwnerDailyReportPage() {
               </span>
             </div>
           )}
+
+          {/* Cashier shift cash counts */}
+          <div className="panel report-panel" style={{ marginTop: 16 }}>
+            <h2>Cashier Cash Counts</h2>
+            {cashCounts.length === 0 ? (
+              <p className="muted small">No cash counts submitted for this date.</p>
+            ) : (
+              <table className="report-table">
+                <thead>
+                  <tr>
+                    <th>Cashier</th>
+                    <th className="num">Counted</th>
+                    <th className="num">Expected</th>
+                    <th className="num">Difference</th>
+                    <th>Note</th>
+                    <th>Submitted</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cashCounts.map((cc) => (
+                    <tr key={cc.id}>
+                      <td>{cc.cashier_name}</td>
+                      <td className="num">{formatETB(cc.counted_amount)}</td>
+                      <td className="num">{formatETB(cc.expected_amount)}</td>
+                      <td className={`num ${cc.difference < 0 ? 'danger-text' : cc.difference > 0 ? 'accent' : 'success-text'}`}>
+                        <strong>
+                          {cc.difference > 0 ? '+' : ''}{formatETB(cc.difference)}
+                        </strong>
+                      </td>
+                      <td className="muted small">{cc.note || '—'}</td>
+                      <td className="muted small">
+                        {new Date(cc.submitted_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
         </>
       )}
     </div>

@@ -10,6 +10,7 @@ const QUEUE_TABS = [
   { key: 'active', label: 'Paid / Active', query: 'in_progress,ready' },
   { key: 'delivered', label: 'Delivered', query: 'delivered' },
   { key: 'cancelled', label: 'Cancelled', query: 'cancelled' },
+  { key: 'close', label: 'Close Shift', query: null },
 ];
 
 export function CashierPage() {
@@ -29,7 +30,19 @@ export function CashierPage() {
   const [confirmingId, setConfirmingId] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
+  // Close-shift cash count state
+  const [countedInput, setCountedInput] = useState('');
+  const [countNote, setCountNote] = useState('');
+  const [countSubmitting, setCountSubmitting] = useState(false);
+  const [countResult, setCountResult] = useState(null);  // the submitted count record
+  const [countError, setCountError] = useState('');
+
   const loadOrders = useCallback(async (activeTab = tab) => {
+    // Close-shift tab has no order list
+    if (activeTab === 'close') {
+      setLoading(false);
+      return;
+    }
     const selected = QUEUE_TABS.find((t) => t.key === activeTab) || QUEUE_TABS[0];
     setError('');
     try {
@@ -60,6 +73,49 @@ export function CashierPage() {
       setLoading(false);
     }
   }, [tab]);
+
+  // Load today's submitted count (if any) when the close tab is active
+  const loadCashCount = useCallback(async () => {
+    try {
+      const data = await apiRequest('/cash-counts');
+      setCountResult(data.counts[0] || null);
+    } catch {
+      setCountResult(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'close') {
+      loadCashCount();
+    }
+  }, [tab, loadCashCount]);
+
+  const handleSubmitCount = async (e) => {
+    e.preventDefault();
+    setCountError('');
+    const val = parseFloat(countedInput);
+    if (isNaN(val) || val < 0) {
+      setCountError('Enter a valid amount (0 or more).');
+      return;
+    }
+    setCountSubmitting(true);
+    try {
+      const data = await apiRequest('/cash-counts', {
+        method: 'POST',
+        body: JSON.stringify({
+          counted_amount: val,
+          note: countNote.trim() || undefined,
+        }),
+      });
+      setCountResult(data.count);
+      setCountedInput('');
+      setCountNote('');
+    } catch (err) {
+      setCountError(err.message);
+    } finally {
+      setCountSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     setLoading(true);
@@ -190,7 +246,7 @@ export function CashierPage() {
         </div>
       </header>
 
-      <nav className="segmented-tabs segmented-tabs-4" aria-label="Cashier queue tabs">
+      <nav className="segmented-tabs segmented-tabs-5" aria-label="Cashier queue tabs">
         {QUEUE_TABS.map((t) => (
           <button
             key={t.key}
@@ -406,6 +462,81 @@ export function CashierPage() {
           </div>
         )}
       </main>
+
+      {tab === 'close' && (
+        <main className="content" style={{ marginTop: 0 }}>
+          <section className="panel">
+            <h2>Close Shift — Cash Count</h2>
+            <p className="muted small">
+              Count the physical cash in the drawer. Enter the total and submit.
+              The expected amount is calculated from today&apos;s confirmed payments and shown only after you submit.
+            </p>
+
+            {countResult ? (
+              // Already submitted — show read-only result
+              <div className="cash-count-result">
+                <div className="cash-count-row">
+                  <span>Counted cash</span>
+                  <strong>{formatETB(countResult.counted_amount)}</strong>
+                </div>
+                <div className="cash-count-row">
+                  <span>Expected cash (payments)</span>
+                  <strong>{formatETB(countResult.expected_amount)}</strong>
+                </div>
+                <div className={`cash-count-row cash-count-diff ${countResult.difference < 0 ? 'diff-short' : countResult.difference > 0 ? 'diff-over' : 'diff-exact'}`}>
+                  <span>Difference</span>
+                  <strong>
+                    {countResult.difference > 0 ? '+' : ''}{formatETB(countResult.difference)}
+                    {countResult.difference === 0 ? ' ✓ Exact' : countResult.difference > 0 ? ' (over)' : ' (short)'}
+                  </strong>
+                </div>
+                {countResult.note && (
+                  <p className="muted small" style={{ marginTop: 8 }}>Note: {countResult.note}</p>
+                )}
+                <p className="muted small" style={{ marginTop: 8 }}>
+                  Submitted {new Date(countResult.submitted_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </p>
+              </div>
+            ) : (
+              // Not yet submitted — show form (no expected amount visible)
+              <form onSubmit={handleSubmitCount} className="cash-count-form">
+                <label className="field">
+                  <span>Counted cash (ETB)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={countedInput}
+                    onChange={(e) => setCountedInput(e.target.value)}
+                    disabled={countSubmitting}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Note (optional)</span>
+                  <input
+                    type="text"
+                    maxLength={300}
+                    placeholder="e.g. slight short from change given"
+                    value={countNote}
+                    onChange={(e) => setCountNote(e.target.value)}
+                    disabled={countSubmitting}
+                  />
+                </label>
+                {countError && <p className="alert-error">{countError}</p>}
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-block"
+                  disabled={countSubmitting || countedInput === ''}
+                >
+                  {countSubmitting ? 'Submitting…' : 'Submit Cash Count'}
+                </button>
+              </form>
+            )}
+          </section>
+        </main>
+      )}
     </div>
   );
 }

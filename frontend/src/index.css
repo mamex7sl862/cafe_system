@@ -1207,3 +1207,85 @@ select:focus {
   align-items: center;
   gap: 6px;
 }
+
+/* Phase 7: Staff deactivation */
+.staff-row-inactive {
+  opacity: 0.6;
+  background: #faf7f2;
+}
+
+.badge-inactive {
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.82rem;
+}
+
+.btn-deactivate {
+  background: #fff;
+  border-color: #fecdca;
+  color: var(--danger);
+}
+
+.btn-deactivate:hover {
+  background: var(--danger-bg);
+}
+
+.btn-activate {
+  background: #ecfdf3;
+  border-color: #abefc6;
+  color: var(--success);
+}
+
+.btn-activate:hover {
+  background: #d1fae5;
+}
+
+/* Feature 1: Close Shift / Cash Count */
+.segmented-tabs-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.cash-count-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 420px;
+  margin-top: 16px;
+}
+
+.cash-count-result {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 420px;
+}
+
+.cash-count-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #faf7f2;
+  border: 1px solid var(--border);
+  font-size: 1rem;
+}
+
+.diff-short {
+  background: var(--danger-bg);
+  border-color: #fecdca;
+  color: var(--danger);
+}
+
+.diff-over {
+  background: #fff8eb;
+  border-color: #f9dbaf;
+  color: #b54708;
+}
+
+.diff-exact {
+  background: var(--success-bg);
+  border-color: #abefc6;
+  color: var(--success);
+}

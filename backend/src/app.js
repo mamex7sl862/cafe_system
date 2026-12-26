@@ -9,6 +9,9 @@ import usersRouter from './routes/users.js';
 import menuRouter from './routes/menu.js';
 import ordersRouter from './routes/orders.js';
 import orderChangesRouter from './routes/orderChanges.js';
+import cashEntriesRouter from './routes/cashEntries.js';
+import cashCountsRouter from './routes/cashCounts.js';
+import reportsRouter from './routes/reports.js';
 import rolesCheckRouter from './routes/rolesCheck.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
@@ -31,6 +34,9 @@ export function createApp() {
   app.use('/api/menu', menuRouter);
   app.use('/api/orders', orderChangesRouter);
   app.use('/api/orders', ordersRouter);
+  app.use('/api/cash-entries', cashEntriesRouter);
+  app.use('/api/cash-counts', cashCountsRouter);
+  app.use('/api/reports', reportsRouter);
   app.use('/api/role-check', rolesCheckRouter);
 
   app.use(notFound);
